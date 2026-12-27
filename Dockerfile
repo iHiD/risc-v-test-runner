@@ -40,5 +40,5 @@ RUN printf 'int main(void) { return 0; }\n' > warm.c \
     && rm -rf /tmp/warm /tmp/zig-cache "${ZIG_GLOBAL_CACHE_DIR}/tmp"
 
 WORKDIR /opt/test-runner
-COPY bin/run.sh bin/test-metadata.awk bin/unity-to-json.awk bin/
+COPY bin/run.sh bin/build-program.sh bin/run-program.sh bin/test-metadata.awk bin/unity-to-json.awk bin/
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]
