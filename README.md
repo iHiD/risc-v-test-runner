@@ -94,7 +94,16 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.stdout_per_line`, separated by tabs.
+
+### Output
+
+The build passes `-include program-support/worlds_stdout.h`, which renames `printf`, `puts`, `putchar` and `write` in assembly, so the student's `call puts` calls `__worlds_puts` in `program-support/worlds_stdout.c`.
+`zig cc` has no `--wrap` linker option, and the C preprocessor already runs on `.S` files, so a rename does the same job.
+When one of these four functions prints to stdout, the program sends `@stdout_written`, the line of the call and the escaped text on the calls pipe, in place of the output.
+The line comes from the return address and the program's `.debug_line` section, which `program-support/worlds_lines.c` reads, as `interop.c` does for a world call.
+A print from C code, or one made with a jump (`tail puts`), is sent with an empty line.
+Other ways to print, such as `fputs` or a `write` system call made with `ecall`, go to stdout as before.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
