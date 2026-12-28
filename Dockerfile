@@ -41,4 +41,13 @@ RUN printf 'int main(void) { return 0; }\n' > warm.c \
 
 WORKDIR /opt/test-runner
 COPY bin/run.sh bin/build-program.sh bin/run-program.sh bin/test-metadata.awk bin/unity-to-json.awk bin/
+COPY program-support/ program-support/
+
+# The runner's C and assembly files that bin/build-program.sh links into programs are built once, here.
+RUN for source in program-support/*.c program-support/*.S; do \
+        [ -e "${source}" ] || continue; \
+        ZIG_LOCAL_CACHE_DIR=/tmp/zig-local zig cc -target riscv32-linux-musl -c -g -O2 -Wall -Wextra \
+            -o "${source%.*}.o" "${source}" || exit 1; \
+    done \
+    && rm -rf /tmp/zig-local "${ZIG_GLOBAL_CACHE_DIR}/tmp"
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]
