@@ -1,0 +1,2 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors
+@error_raised	compile	7		undefined symbol: fly	file	main.S	raw	ld.lld: error: undefined symbol: fly\n>>> referenced by main.S:7 (./main.S:7)

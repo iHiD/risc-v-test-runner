@@ -94,7 +94,21 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+### Errors
+
+If the program doesn't build, `bin/build-program.sh` sends `@error_raised` with the kind `compile` for each error, through `bin/program-errors.sh`.
+Each event has the line, `file`, the message and `raw`, the error as the assembler or the linker wrote it.
+An assembler error also has `start_column`.
+The C preprocessor squeezes the spaces in each line before the assembler reads it, so the script moves the column back to the same character in the student's line.
+An undefined symbol has the line from the linker's `>>> referenced by main.S:7`.
+
+The build links `program-support/worlds_errors.c` into the program.
+If the program crashes, it writes the signal and the lines of `main.S` that were running to the file named by `PROGRAM_CRASH_REPORT`, and `bin/run-program.sh` sends them as `@error_raised` with the kind `runtime` and the signal as the type, such as `SIGSEGV`.
+An `@error_frame_added` follows for each function in `main.S` that was running: the one that crashed, then its caller from `ra`.
+If the crash is inside the C library, the line comes from the first return address into `main.S` on the stack.
+`program-support/worlds_lines.c` finds each address's line from the program's own `.debug_line` section, as `interop.c` does, because the image has no `addr2line`.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
