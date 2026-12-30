@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors	programs.stdout_per_line	programs.executed_lines
 program_started	0
 @line_started	11
 @line_started	12
@@ -53,7 +53,7 @@ move	17
 @line_started	21
 @variable_changed	21	t1	3
 @line_started	23
-@variable_changed	23	t0	996048
+@variable_changed	23	t0	1005616
 @line_started	24
 @variable_changed	24	counter	3
 @line_started	25
@@ -61,7 +61,7 @@ move	17
 @line_started	26
 @variable_changed	26	pair	{1, 5}
 @line_started	27
-@variable_changed	27	s0	724221312
+@variable_changed	27	s0	724221248
 @line_started	28
 @line_started	29
 @line_started	30

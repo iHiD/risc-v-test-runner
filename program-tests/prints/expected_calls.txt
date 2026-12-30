@@ -1,0 +1,40 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors	programs.stdout_per_line	programs.executed_lines
+program_started	0
+@line_started	11
+@line_started	12
+@line_started	13
+@variable_changed	13	a0	68524
+@line_started	14
+@variable_changed	14	a1	1
+@line_started	15
+@stdout_written	15	one 1\n
+@variable_changed	15	a0	6
+@line_started	16
+@variable_changed	16	a0	68532
+@line_started	17
+@stdout_written	17	two\tlines\nand a back\\slash\n
+@variable_changed	17	a0	27
+@line_started	18
+@variable_changed	18	a0	113
+@line_started	19
+@stdout_written	19	q
+@variable_changed	19	a0	113
+@line_started	20
+move	20
+@line_started	21
+@variable_changed	21	a0	68559
+@line_started	22
+@stdout_written	22	!\n
+@variable_changed	22	a0	2
+@line_started	23
+@variable_changed	23	a0	1
+@line_started	24
+@variable_changed	24	a1	68561
+@line_started	25
+@variable_changed	25	a2	8
+@line_started	26
+@stdout_written	26	written\n
+@variable_changed	26	a0	8
+@line_started	27
+@line_started	28
+@line_started	29
