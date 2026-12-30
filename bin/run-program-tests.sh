@@ -100,6 +100,12 @@ grep -q "main.S:5:.*error" "${work_dir}/build-output" || {
     exit_code=1
 }
 
+grep -q "\.worlds" "${work_dir}/build-output" && {
+    echo "does-not-assemble: the build's output names the traced copy"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+
 echo "does-not-assemble: a program that wasn't built doesn't run"
 run_program 'ok'
 check "does-not-assemble: exit code" "${program_exit_code}" 1
@@ -126,6 +132,18 @@ build_program program-tests/traced-copy-fails
 check "traced-copy-fails: build exit code" "${build_exit_code}" 0
 run_program 'ok'
 check "traced-copy-fails: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 8,"
+
+echo "warning: the assembler's warning names main.S, and the lines are still sent"
+build_program program-tests/warning
+check "warning: build exit code" "${build_exit_code}" 0
+grep -q "^\./main\.S:5:.*warning: the stack is not checked" "${work_dir}/build-output" || {
+    echo "warning: the build's output has no warning for line 5 of main.S"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+check "warning: features" "$(cat "${work_dir}/program/program.features")" "programs.executed_lines"
+run_program 'ok'
+check "warning: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 6,@line_started 7,@line_started 8,move 8,@line_started 9,@line_started 10,@line_started 11,"
 
 rm -r "${work_dir}"
 exit ${exit_code}

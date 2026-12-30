@@ -41,28 +41,37 @@ if [[ -n "${ZIG_GLOBAL_CACHE_DIR:-}" && ! -w "${ZIG_GLOBAL_CACHE_DIR}" ]]; then
 fi
 export ZIG_LOCAL_CACHE_DIR="${work_dir}/zig-local"
 
-# The student's own code is built first, so the assembler's errors and warnings describe it.
+# The program is built from a copy of main.S that sends each line as it starts,
+# and the registers and data each line changed. Every line stays where it was.
 # -g keeps each instruction's line number in the program.
 # A static program needs no RISC-V libraries when it runs.
-zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -o program ./*.S ./*.c || exit
+traced=false
+if [[ -f main.S ]]; then
+    mkdir -p .worlds
+    other_files=$(ls ./*.S ./*.c | grep -vx './main.S')
+    # shellcheck disable=SC2046
+    awk -f "${runner_dir}/bin/world_results.awk" $(ls ./*.c 2> /dev/null) > .worlds/results
+    # shellcheck disable=SC2086
+    if awk -v results=.worlds/results -f "${runner_dir}/bin/trace_lines.awk" main.S main.S > .worlds/main.S \
+        && zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -I. -include "${support_dir}/worlds_trace.h" \
+            -o .worlds/program .worlds/main.S ${other_files} \
+            "${support_dir}/worlds_trace.o" "${support_dir}/worlds_trace_entry.o" > "${work_dir}/traced-output" 2>&1; then
+        traced=true
+    fi
+fi
 
-if [[ ! -f main.S ]]; then
+# If the copy built without a word from the assembler, compiler or linker, the student's code builds the same way, and it's the program.
+if [[ "${traced}" == true && ! -s "${work_dir}/traced-output" ]]; then
+    mv .worlds/program program
+    printf 'programs.executed_lines\n' >> program.features
     exit 0
 fi
 
-# Then the program is built again from a copy of main.S that sends each line as it starts,
-# and the registers and data each line changed. Every line stays where it was.
-mkdir -p .worlds
-other_files=$(ls ./*.S ./*.c | grep -vx './main.S')
-# shellcheck disable=SC2046
-awk -f "${runner_dir}/bin/world_results.awk" $(ls ./*.c 2> /dev/null) > .worlds/results
-awk -v results=.worlds/results -f "${runner_dir}/bin/trace_lines.awk" main.S main.S > .worlds/main.S || exit 0
-
-# If the copy doesn't build, the program built from the student's code is kept, and no lines are sent.
-# shellcheck disable=SC2086
-if zig cc -target riscv32-linux-musl -g -w -static -I. -include "${support_dir}/worlds_trace.h" \
-    -o .worlds/program .worlds/main.S ${other_files} \
-    "${support_dir}/worlds_trace.o" "${support_dir}/worlds_trace_entry.o" > /dev/null 2>&1; then
+# Otherwise the student's own code is built, so its errors and warnings name the lines of main.S.
+# If the copy built with warnings, it's still the program.
+# If it didn't build, the program built from the student's code is kept, and no lines are sent.
+zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -o program ./*.S ./*.c || exit
+if [[ "${traced}" == true ]]; then
     mv .worlds/program program
     printf 'programs.executed_lines\n' >> program.features
 fi
