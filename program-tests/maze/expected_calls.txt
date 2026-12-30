@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.structured_errors	programs.stdout_per_line	programs.executed_lines
 program_started	0
 @line_started	9
 @line_started	10
@@ -11,9 +11,10 @@ can_move	12
 @line_started	14
 turn_left	14
 @line_started	16
-@variable_changed	16	a0	67996
+@variable_changed	16	a0	68524
 @line_started	17
-@variable_changed	17	a0	0
+@stdout_written	17	Finished\n
+@variable_changed	17	a0	9
 @line_started	18
 @line_started	19
 @line_started	20

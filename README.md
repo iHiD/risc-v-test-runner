@@ -94,7 +94,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.structured_errors` and `programs.stdout_per_line`, separated by tabs.
 `bin/run-program.sh` adds `programs.executed_lines` when the build has added it.
 
 ### Executed lines
@@ -131,6 +131,29 @@ Only `main.S` is traced.
 The macro adds about 20 bytes before each instruction line, so code that jumps into a table of instructions with a fixed stride will land in the wrong place.
 The macro also uses the 16 bytes below `sp`, so data kept below `sp` will be lost.
 Stores to the stack aren't sent.
+
+### Errors
+
+If the program doesn't build, `bin/build-program.sh` sends `@error_raised` with the kind `compile` for each error, through `bin/program-errors.sh`.
+Each event has the line, `file`, the message and `raw`, the error as the assembler or the linker wrote it.
+An assembler error also has `start_column`.
+The C preprocessor squeezes the spaces in each line before the assembler reads it, so the script moves the column back to the same character in the student's line.
+An undefined symbol has the line from the linker's `>>> referenced by main.S:7`.
+
+The build links `program-support/worlds_errors.c` into the program.
+If the program crashes, it writes the signal and the lines of `main.S` that were running to the file named by `PROGRAM_CRASH_REPORT`, and `bin/run-program.sh` sends them as `@error_raised` with the kind `runtime` and the signal as the type, such as `SIGSEGV`.
+An `@error_frame_added` follows for each function in `main.S` that was running: the one that crashed, then its caller from `ra`.
+If the crash is inside the C library, the line comes from the first return address into `main.S` on the stack.
+`program-support/worlds_lines.c` finds each address's line from the program's own `.debug_line` section, as `interop.c` does, because the image has no `addr2line`.
+
+### Output
+
+The build passes `-include program-support/worlds_stdout.h`, which renames `printf`, `puts`, `putchar` and `write` in assembly, so the student's `call puts` calls `__worlds_puts` in `program-support/worlds_stdout.c`.
+`zig cc` has no `--wrap` linker option, and the C preprocessor already runs on `.S` files, so a rename does the same job.
+When one of these four functions prints to stdout, the program sends `@stdout_written`, the line of the call and the escaped text on the calls pipe, in place of the output.
+The line comes from the return address and the program's `.debug_line` section, which `program-support/worlds_lines.c` reads, as `interop.c` does for a world call.
+A print from C code, or one made with a jump (`tail puts`), is sent with an empty line.
+Other ways to print, such as `fputs` or a `write` system call made with `ecall`, go to stdout as before.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

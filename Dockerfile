@@ -42,6 +42,7 @@ RUN printf 'int main(void) { return 0; }\n' > warm.c \
 WORKDIR /opt/test-runner
 COPY bin/run.sh bin/build-program.sh bin/run-program.sh bin/test-metadata.awk bin/unity-to-json.awk bin/
 COPY bin/trace_lines.awk bin/world_results.awk bin/
+COPY bin/program-errors.sh bin/
 COPY program-support/ program-support/
 
 # The runner's C and assembly files that bin/build-program.sh links into programs are built once, here.

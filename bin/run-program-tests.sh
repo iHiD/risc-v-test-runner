@@ -15,12 +15,21 @@ exit_code=0
 work_dir=$(mktemp -d)
 
 # Copies a program's folder to a place the build can write to, and builds it.
+# Every event the build sends is recorded in build-events.
 # $1: program folder
 build_program() {
     if [[ -d "${work_dir}/program" ]]; then rm -r "${work_dir}/program"; fi
     cp -r "$1" "${work_dir}/program"
-    bin/build-program.sh "${work_dir}/program" > "${work_dir}/build-output" 2>&1
+    if [[ -p "${work_dir}/build-calls" ]]; then rm "${work_dir}/build-calls"; fi
+    mkfifo "${work_dir}/build-calls"
+    cat "${work_dir}/build-calls" > "${work_dir}/build-events" &
+    reader=$!
+    # The build opens the pipe more than once, so this end stays open until it has finished, as the caller's does.
+    exec 7> "${work_dir}/build-calls"
+    INTEROP_CALLS="${work_dir}/build-calls" bin/build-program.sh "${work_dir}/program" > "${work_dir}/build-output" 2>&1
     build_exit_code=$?
+    exec 7>&-
+    wait "${reader}"
 }
 
 # Runs the built program, records each line it sends, and answers each one with the given reply.
@@ -79,16 +88,17 @@ echo "maze: comparing the calls to expected_calls.txt"
 run_program 'ok\ttrue'
 diff "${work_dir}/received" program-tests/maze/expected_calls.txt || exit_code=1
 check "maze: exit code" "${program_exit_code}" 0
-check "maze: output" "$(cat "${work_dir}/output")" "Finished"
+# The program's puts comes as an event, so nothing reaches its output.
+check "maze: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors programs.stdout_per_line programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors programs.stdout_per_line programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-assemble: the assembler's error and exit code come back from the build"
@@ -131,7 +141,38 @@ echo "traced-copy-fails: the program built from the student's code runs without 
 build_program program-tests/traced-copy-fails
 check "traced-copy-fails: build exit code" "${build_exit_code}" 0
 run_program 'ok'
-check "traced-copy-fails: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 8,"
+check "traced-copy-fails: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors programs.stdout_per_line,program_started 0,move 8,"
+
+echo "two-assembler-errors: the build sends one event for each error"
+build_program program-tests/two-assembler-errors
+check "two-assembler-errors: build exit code" "${build_exit_code}" 1
+diff "${work_dir}/build-events" program-tests/two-assembler-errors/expected_events.txt || exit_code=1
+
+echo "undefined-reference: the build sends the linker's error with the line of the call"
+build_program program-tests/undefined-reference
+check "undefined-reference: build exit code" "${build_exit_code}" 1
+diff "${work_dir}/build-events" program-tests/undefined-reference/expected_events.txt || exit_code=1
+
+echo "crash: the run sends the signal and the places in main.S that were running"
+build_program program-tests/crash
+check "crash: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "crash: exit code" "${program_exit_code}" 139
+diff "${work_dir}/received" program-tests/crash/expected_calls.txt || exit_code=1
+
+echo "crash-in-library: a crash inside the C library is sent with the line that called it"
+build_program program-tests/crash-in-library
+run_program 'ok'
+check "crash-in-library: exit code" "${program_exit_code}" 139
+# The address of the fault depends on how the C library reads the string, so it is left out.
+check "crash-in-library: error" "$(grep '^@error' "${work_dir}/received" | sed 's/ at address 0x[0-9a-f]*//' | tr '\n\t' ', ')" "@error_raised runtime 9 SIGSEGV Segmentation fault file main.S,@error_frame_added 9 main.S solution,"
+
+echo "prints: each print to stdout comes as an event with its line"
+build_program program-tests/prints
+check "prints: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+diff "${work_dir}/received" program-tests/prints/expected_calls.txt || exit_code=1
+check "prints: output" "$(cat "${work_dir}/output")" ""
 
 echo "warning: the assembler's warning names main.S, and the lines are still sent"
 build_program program-tests/warning
@@ -143,7 +184,7 @@ grep -q "^\./main\.S:5:.*warning: the stack is not checked" "${work_dir}/build-o
 }
 check "warning: features" "$(cat "${work_dir}/program/program.features")" "programs.executed_lines"
 run_program 'ok'
-check "warning: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 6,@line_started 7,@line_started 8,move 8,@line_started 9,@line_started 10,@line_started 11,"
+check "warning: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors programs.stdout_per_line programs.executed_lines,program_started 0,@line_started 6,@line_started 7,@line_started 8,move 8,@line_started 9,@line_started 10,@line_started 11,"
 
 rm -r "${work_dir}"
 exit ${exit_code}
