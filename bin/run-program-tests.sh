@@ -38,7 +38,7 @@ run_program() {
     (
         exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
         while IFS= read -r call <&3; do
-            echo "${call}" >> "${work_dir}/received"
+            printf '%s\n' "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
             case "${call}" in
                 program_started*) printf 'ok\n' >&4 ;;
@@ -50,8 +50,15 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The caller may still be reading what the program sent. Opening a pipe to read and write doesn't wait,
+    # and lets the caller's own opens finish if the program never opened the pipes.
+    # The caller then reads to the end of the calls, and is stopped if it takes too long.
+    exec 5<> "${work_dir}/calls" 6<> "${work_dir}/replies"
+    exec 5>&- 6>&-
+    (sleep 10; kill "${caller}" 2> /dev/null) &
+    timer=$!
     wait "${caller}" 2> /dev/null
+    kill "${timer}" 2> /dev/null
 }
 
 check() {
@@ -76,12 +83,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 11,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 11,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 9,@line_started 10,@line_started 11,move 11,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-assemble: the assembler's error and exit code come back from the build"
@@ -93,6 +100,12 @@ grep -q "main.S:5:.*error" "${work_dir}/build-output" || {
     exit_code=1
 }
 
+grep -q "\.worlds" "${work_dir}/build-output" && {
+    echo "does-not-assemble: the build's output names the traced copy"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+
 echo "does-not-assemble: a program that wasn't built doesn't run"
 run_program 'ok'
 check "does-not-assemble: exit code" "${program_exit_code}" 1
@@ -100,6 +113,37 @@ grep -q "Run bin/build-program.sh first" "${work_dir}/output" || {
     echo "does-not-assemble: the output doesn't say that the program wasn't built"
     exit_code=1
 }
+
+echo "lines: each line as it starts, and the registers and data it changed"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+check "lines: features" "$(cat "${work_dir}/program/program.features")" "programs.executed_lines"
+run_program 'ok\ttrue'
+diff "${work_dir}/received" program-tests/lines/expected_calls.txt || exit_code=1
+
+echo "long-loop: the lines stop after 10,000"
+build_program program-tests/long-loop
+run_program 'ok'
+check "long-loop: lines" "$(grep -c '^@line_started' "${work_dir}/received")" 10000
+check "long-loop: end" "$(tail -n 2 "${work_dir}/received" | tr '\n\t' ', ')" "@lines_stopped 9,move 12,"
+
+echo "traced-copy-fails: the program built from the student's code runs without lines"
+build_program program-tests/traced-copy-fails
+check "traced-copy-fails: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "traced-copy-fails: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 8,"
+
+echo "warning: the assembler's warning names main.S, and the lines are still sent"
+build_program program-tests/warning
+check "warning: build exit code" "${build_exit_code}" 0
+grep -q "^\./main\.S:5:.*warning: the stack is not checked" "${work_dir}/build-output" || {
+    echo "warning: the build's output has no warning for line 5 of main.S"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+check "warning: features" "$(cat "${work_dir}/program/program.features")" "programs.executed_lines"
+run_program 'ok'
+check "warning: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 6,@line_started 7,@line_started 8,move 8,@line_started 9,@line_started 10,@line_started 11,"
 
 rm -r "${work_dir}"
 exit ${exit_code}

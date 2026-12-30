@@ -4,11 +4,12 @@
 # Build the program in a folder once, so bin/run-program.sh can run it any number of times.
 
 # Arguments:
-# $1: path to the folder that holds the program's .S and .c files
+# $1: path to the folder that holds the program's .S and .c files, with main.S as the student's file
 
 # Output:
 # The assembler's and compiler's output, error output and exit code.
-# The built program is left in the folder as `program`.
+# The built program is left in the folder as `program`,
+# and the features it adds to the runner's are listed in `program.features`.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -22,7 +23,12 @@ if [ -n "${INTEROP_CALLS:-}" ]; then
     printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' > "${INTEROP_CALLS}"
 fi
 
+runner_dir=$(cd "$(dirname "$0")/.." && pwd)
+support_dir="${runner_dir}/program-support"
+
 cd "$1" || exit 1
+
+: > program.features
 
 work_dir=$(mktemp -d) || exit 1
 trap 'rm -rf "${work_dir}"' EXIT
@@ -35,6 +41,37 @@ if [[ -n "${ZIG_GLOBAL_CACHE_DIR:-}" && ! -w "${ZIG_GLOBAL_CACHE_DIR}" ]]; then
 fi
 export ZIG_LOCAL_CACHE_DIR="${work_dir}/zig-local"
 
+# The program is built from a copy of main.S that sends each line as it starts,
+# and the registers and data each line changed. Every line stays where it was.
 # -g keeps each instruction's line number in the program.
 # A static program needs no RISC-V libraries when it runs.
-zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -o program ./*.S ./*.c
+traced=false
+if [[ -f main.S ]]; then
+    mkdir -p .worlds
+    other_files=$(ls ./*.S ./*.c | grep -vx './main.S')
+    # shellcheck disable=SC2046
+    awk -f "${runner_dir}/bin/world_results.awk" $(ls ./*.c 2> /dev/null) > .worlds/results
+    # shellcheck disable=SC2086
+    if awk -v results=.worlds/results -f "${runner_dir}/bin/trace_lines.awk" main.S main.S > .worlds/main.S \
+        && zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -I. -include "${support_dir}/worlds_trace.h" \
+            -o .worlds/program .worlds/main.S ${other_files} \
+            "${support_dir}/worlds_trace.o" "${support_dir}/worlds_trace_entry.o" > "${work_dir}/traced-output" 2>&1; then
+        traced=true
+    fi
+fi
+
+# If the copy built without a word from the assembler, compiler or linker, the student's code builds the same way, and it's the program.
+if [[ "${traced}" == true && ! -s "${work_dir}/traced-output" ]]; then
+    mv .worlds/program program
+    printf 'programs.executed_lines\n' >> program.features
+    exit 0
+fi
+
+# Otherwise the student's own code is built, so its errors and warnings name the lines of main.S.
+# If the copy built with warnings, it's still the program.
+# If it didn't build, the program built from the student's code is kept, and no lines are sent.
+zig cc -target riscv32-linux-musl -g -Wall -Wextra -static -o program ./*.S ./*.c || exit
+if [[ "${traced}" == true ]]; then
+    mv .worlds/program program
+    printf 'programs.executed_lines\n' >> program.features
+fi
